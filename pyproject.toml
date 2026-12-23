@@ -10,6 +10,8 @@ requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.4.6",
     "python-chess>=1.999",
+    "torch>=2.16.0",
+    "zstandard>=0.26.0",
 ]
 
 [project.scripts]
@@ -33,6 +35,7 @@ packages = ["chess_ai"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--basetemp=.pytest_cache/tmp"]
 
 [dependency-groups]
 dev = [
@@ -40,3 +43,11 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

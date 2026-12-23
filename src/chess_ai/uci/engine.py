@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import argparse
 import math
 import sys
 import threading
+from pathlib import Path
 
 import chess
 
 from chess_ai.core.interfaces import Evaluator
 from chess_ai.eval.heuristic import HeuristicEvaluator
+from chess_ai.eval.neural import NeuralEvaluator
 from chess_ai.search.alphabeta import MATE_SCORE, MATE_THRESHOLD, SearchEngine, SearchResult
 
 ENGINE_NAME = "Chess AI Bot 0.1"
@@ -227,6 +230,38 @@ class UCIEngine:
         self._search_thread = thread
         thread.start()
 
+    def _handle_setoption(self, line: str) -> None:
+        self._stop_and_join()
+        tokens = line.strip().split()
+        try:
+            name_idx = tokens.index("name") + 1
+        except ValueError:
+            return
+
+        if "value" in tokens[name_idx:]:
+            val_kw_idx = tokens.index("value", name_idx)
+            opt_name = " ".join(tokens[name_idx:val_kw_idx]).strip()
+            raw_after_value = line.split(" value ", 1)[1].strip() if " value " in line else ""
+        else:
+            opt_name = " ".join(tokens[name_idx:]).strip()
+            raw_after_value = ""
+
+        if opt_name.lower() != "weights":
+            return
+
+        if not raw_after_value or raw_after_value.lower() in {"<empty>", "none", "heuristic"}:
+            self._evaluator = HeuristicEvaluator()
+            self._engine = SearchEngine(self._evaluator)
+            self._send("info string Switched evaluator to HeuristicEvaluator")
+            return
+
+        try:
+            self._evaluator = NeuralEvaluator(Path(raw_after_value))
+            self._engine = SearchEngine(self._evaluator)
+            self._send(f"info string Loaded neural weights from {raw_after_value}")
+        except (OSError, ValueError) as exc:
+            self._send(f"info string Failed to load weights '{raw_after_value}': {exc}")
+
     def handle_command(self, line: str) -> bool:
         """Process a single UCI line. Return False when the engine should exit."""
         tokens = line.strip().split()
@@ -237,9 +272,12 @@ class UCIEngine:
         if cmd == "uci":
             self._send(f"id name {ENGINE_NAME}")
             self._send(f"id author {ENGINE_AUTHOR}")
+            self._send("option name Weights type string default <empty>")
             self._send("uciok")
         elif cmd == "isready":
             self._send("readyok")
+        elif cmd == "setoption":
+            self._handle_setoption(line)
         elif cmd == "ucinewgame":
             self._stop_and_join()
             self._engine.clear_cache()
@@ -264,9 +302,24 @@ class UCIEngine:
         self._stop_and_join()
 
 
-def main() -> None:
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Chess AI Bot UCI engine.")
+    parser.add_argument(
+        "--weights",
+        type=Path,
+        default=None,
+        help="Optional path to NNUE-lite .npz weights (defaults to HeuristicEvaluator).",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
     """Entry point for the chess-ai-uci console script."""
-    UCIEngine().run()
+    args = _build_parser().parse_args(argv)
+    evaluator: Evaluator = (
+        NeuralEvaluator(args.weights) if args.weights is not None else HeuristicEvaluator()
+    )
+    UCIEngine(evaluator=evaluator).run()
 
 
 if __name__ == "__main__":

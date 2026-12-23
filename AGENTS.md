@@ -12,7 +12,7 @@ Construir um motor de xadrez UCI autônomo usando busca Alfa-Beta + rede neural 
 
 ## Regras de Arquitetura (Contratos Imutáveis)
 1. **Desacoplamento Busca/Avaliação:** O módulo `search/` depende APENAS do protocolo `Evaluator` (`evaluate(board: chess.Board) -> float`, retornando centipawns do ponto de vista do lado a jogar). Nunca acoplar PyTorch diretamente na busca.
-2. **Inferência Leve em CPU:** A avaliação neural em partida deve rodar via `onnxruntime` (ou pesos exportados para `numpy`), nunca com autograd do PyTorch durante a busca.
+2. **Inferência Leve em CPU:** A avaliação neural em partida deve rodar via pesos exportados em `.npz` com soma esparsa em `numpy` (ou `onnxruntime`), nunca importando `torch` nem usando autograd durante a busca. Mantém compatibilidade estrita com o protocolo `Evaluator`.
 3. **Encoding Determinístico:** `encoding.py` converte `chess.Board` em vetor binário de 768 posições (12 tipos de peça x 64 casas) sempre sob a perspectiva do lado a jogar. Qualquer mudança exige teste unitário de simetria.
 4. **Treino Agnóstico a Hardware:** Todo script em `training/` deve aceitar `--device {cpu,cuda}`, `--max-samples` e `--epochs` via CLI, com flag `--smoke-test` que conclui em menos de 15 segundos na CPU.
 

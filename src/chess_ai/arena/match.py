@@ -11,6 +11,7 @@ import chess
 from chess_ai.arena.elo import elo_diff, should_promote, win_rate
 from chess_ai.core.interfaces import Evaluator
 from chess_ai.eval.heuristic import HeuristicEvaluator
+from chess_ai.eval.neural import NeuralEvaluator
 from chess_ai.search.alphabeta import SearchEngine
 
 DEFAULT_OPENINGS_PATH = Path("data/openings.epd")
@@ -155,10 +156,28 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--depth-b", type=int, default=2)
     parser.add_argument("--movetime-a", type=float, default=None)
     parser.add_argument("--movetime-b", type=float, default=None)
+    parser.add_argument(
+        "--weights-a",
+        type=Path,
+        default=None,
+        help="Optional .npz weights for Engine A (defaults to HeuristicEvaluator).",
+    )
+    parser.add_argument(
+        "--weights-b",
+        type=Path,
+        default=None,
+        help="Optional .npz weights for Engine B (defaults to HeuristicEvaluator).",
+    )
     parser.add_argument("--max-plies", type=int, default=200)
     parser.add_argument("--gate-threshold", type=float, default=0.55)
     parser.add_argument("--min-games", type=int, default=10)
     return parser
+
+
+def _make_evaluator(weights: Path | None) -> Evaluator:
+    if weights is not None:
+        return NeuralEvaluator(weights)
+    return HeuristicEvaluator()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -174,13 +193,13 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg_a = EngineConfig(
         name=args.name_a,
-        evaluator=HeuristicEvaluator(),
+        evaluator=_make_evaluator(args.weights_a),
         max_depth=args.depth_a,
         movetime_ms=args.movetime_a,
     )
     cfg_b = EngineConfig(
         name=args.name_b,
-        evaluator=HeuristicEvaluator(),
+        evaluator=_make_evaluator(args.weights_b),
         max_depth=args.depth_b,
         movetime_ms=args.movetime_b,
     )
