@@ -7,15 +7,25 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import chess
 import numpy as np
 import torch
 from numpy.typing import NDArray
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from chess_ai.eval.heuristic import HeuristicEvaluator
+from chess_ai.eval.neural import NeuralEvaluator
 from chess_ai.training.dataset import generate_synthetic_dataset, load_shard_npz
 from chess_ai.training.export import export_model_to_npz
 from chess_ai.training.model import SCALE_CP, NNUELite
+
+SANITY_POSITIONS: tuple[tuple[str, str], ...] = (
+    ("Startpos", chess.STARTING_FEN),
+    ("Opening +Q (W)", "rnb1kbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1"),
+    ("Middlegame +Q (W)", "r4rk1/ppp2ppp/2n2n2/3p4/3P4/2N2N2/PPP2PPP/R1BQR1K1 w - - 0 10"),
+    ("Endgame +R (W)", "4k3/5ppp/8/8/8/8/5PPP/R3K3 w - - 0 1"),
+)
 
 
 @dataclass(slots=True)
@@ -175,6 +185,7 @@ def train_model(
     model.to("cpu")
     model.eval()
     export_model_to_npz(model, output_npz, scale_cp=scale_cp)
+    run_post_train_sanity_check(output_npz)
 
     elapsed = time.perf_counter() - start_time
     return TrainSummary(
@@ -188,6 +199,24 @@ def train_model(
         output_npz=output_npz,
         checkpoint_pt=checkpoint_pt,
     )
+
+
+def run_post_train_sanity_check(weights_path: Path) -> list[tuple[str, float, float]]:
+    """Evaluate exported .npz weights on 4 fixed probe positions alongside HeuristicEvaluator."""
+    neural = NeuralEvaluator(weights_path)
+    heuristic = HeuristicEvaluator()
+    results: list[tuple[str, float, float]] = []
+
+    print("Post-training sanity check (STM centipawns):", flush=True)
+    print(f"{'Position':<20} | {'Neural (cp)':>12} | {'Heuristic (cp)':>14}", flush=True)
+    print("-" * 52, flush=True)
+    for label, fen in SANITY_POSITIONS:
+        board = chess.Board(fen)
+        nn_cp = neural.evaluate(board)
+        he_cp = heuristic.evaluate(board)
+        results.append((label, nn_cp, he_cp))
+        print(f"{label:<20} | {nn_cp:>+12.1f} | {he_cp:>+14.1f}", flush=True)
+    return results
 
 
 def _build_parser() -> argparse.ArgumentParser:

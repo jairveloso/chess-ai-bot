@@ -1,4 +1,4 @@
-"""Dataset utilities: streaming Lichess eval parser (.jsonl/.jsonl.zst) and synthetic generator."""
+"""Dataset utilities: streaming Lichess eval parser, shard merging, and integrity reports."""
 
 from __future__ import annotations
 
@@ -17,13 +17,25 @@ import numpy as np
 import zstandard as zstd
 from numpy.typing import NDArray
 
-from chess_ai.core.encoding import MAX_ACTIVE_FEATURES, PAD_INDEX, board_to_padded_indices
+from chess_ai.core.encoding import (
+    MAX_ACTIVE_FEATURES,
+    NUM_FEATURES,
+    NUM_SQUARES,
+    PAD_INDEX,
+    board_to_padded_indices,
+)
 from chess_ai.eval.heuristic import HeuristicEvaluator
 from chess_ai.training.model import SCALE_CP
 
 DEFAULT_LICHESS_URL = "https://database.lichess.org/lichess_db_eval.jsonl.zst"
 MATE_CP_VALUE = 3000.0
 CLAMP_CP = 2000.0
+
+# Plane material values in pawns: own (P,N,B,R,Q,K), opp (P,N,B,R,Q,K), pad.
+_PLANE_MATERIAL_LUT: NDArray[np.float32] = np.array(
+    [1.0, 3.0, 3.0, 5.0, 9.0, 0.0, -1.0, -3.0, -3.0, -5.0, -9.0, 0.0, 0.0],
+    dtype=np.float32,
+)
 
 
 def cp_to_wdl(cp: float, scale_cp: float = SCALE_CP) -> float:
@@ -32,14 +44,31 @@ def cp_to_wdl(cp: float, scale_cp: float = SCALE_CP) -> float:
     return 1.0 / (1.0 + math.exp(-clamped / scale_cp))
 
 
+def is_quiet_pv(board: chess.Board, pv_moves: list[chess.Move], plies: int = 2) -> bool:
+    """Return True iff the board is not in check and the first `plies` PV moves are quiet."""
+    if board.is_check() or not pv_moves:
+        return False
+    tmp = board.copy(stack=False)
+    for move in pv_moves[:plies]:
+        if move not in tmp.legal_moves:
+            return False
+        if tmp.is_capture(move) or move.promotion is not None or tmp.gives_check(move):
+            return False
+        tmp.push(move)
+    return True
+
+
 def parse_lichess_eval_line(
     line: str,
     scale_cp: float = SCALE_CP,
+    quiet_only: bool = True,
 ) -> tuple[NDArray[np.uint16], float] | None:
     """Parse one JSONL record from lichess_db_eval into (padded_indices, wdl_target).
 
     Lichess evaluations are from White's perspective; this function converts them
     to side-to-move (STM) perspective by negating when board.turn == chess.BLACK.
+    When `quiet_only=True`, mates, checks, and tactical PVs (capture/promotion/check
+    in the first 2 PV plies) are discarded.
     """
     stripped = line.strip()
     if not stripped:
@@ -74,6 +103,8 @@ def parse_lichess_eval_line(
 
     cp_white: float | None = None
     if pv0.get("mate") is not None:
+        if quiet_only:
+            return None
         mate_val = int(pv0["mate"])
         if mate_val > 0:
             cp_white = MATE_CP_VALUE
@@ -91,6 +122,22 @@ def parse_lichess_eval_line(
         board = chess.Board(fen)
     except ValueError:
         return None
+
+    if quiet_only:
+        raw_line = pv0.get("line", "")
+        if not isinstance(raw_line, str):
+            return None
+        tokens = raw_line.split()
+        if not tokens:
+            return None
+        pv_moves: list[chess.Move] = []
+        for tok in tokens[:2]:
+            try:
+                pv_moves.append(chess.Move.from_uci(tok))
+            except ValueError:
+                return None
+        if not is_quiet_pv(board, pv_moves, plies=2):
+            return None
 
     cp_stm = -cp_white if board.turn == chess.BLACK else cp_white
     indices = board_to_padded_indices(board)
@@ -136,6 +183,7 @@ def build_lichess_shard(
     source: str,
     max_samples: int,
     scale_cp: float = SCALE_CP,
+    quiet_only: bool = True,
 ) -> tuple[NDArray[np.uint16], NDArray[np.float32]]:
     """Stream up to max_samples records from Lichess eval JSONL/ZST into numpy arrays."""
     if max_samples <= 0:
@@ -143,10 +191,12 @@ def build_lichess_shard(
 
     indices = np.full((max_samples, MAX_ACTIVE_FEATURES), PAD_INDEX, dtype=np.uint16)
     targets = np.zeros(max_samples, dtype=np.float32)
+    lines_read = 0
     count = 0
 
     for line in _iter_source_lines(source):
-        parsed = parse_lichess_eval_line(line, scale_cp=scale_cp)
+        lines_read += 1
+        parsed = parse_lichess_eval_line(line, scale_cp=scale_cp, quiet_only=quiet_only)
         if parsed is None:
             continue
         idx_row, target = parsed
@@ -156,6 +206,12 @@ def build_lichess_shard(
         if count >= max_samples:
             break
 
+    rate = (100.0 * count / lines_read) if lines_read > 0 else 0.0
+    print(
+        f"Lichess shard stats: lines_read={lines_read:,} | "
+        f"accepted={count:,} ({rate:.1f}%) | quiet_only={quiet_only}",
+        flush=True,
+    )
     return indices[:count], targets[:count]
 
 
@@ -228,9 +284,81 @@ def load_shard_npz(
     return indices, targets
 
 
+def merge_shards_npz(
+    shard_paths: list[Path],
+    output_path: Path,
+    seed: int = 42,
+) -> tuple[int, Path]:
+    """Load multiple .npz shards, concatenate, shuffle deterministically, and save."""
+    if not shard_paths:
+        raise ValueError("At least one shard path is required for merging.")
+
+    all_indices: list[NDArray[np.uint16]] = []
+    all_targets: list[NDArray[np.float32]] = []
+    for path in shard_paths:
+        idx, tgt = load_shard_npz(path)
+        all_indices.append(idx)
+        all_targets.append(tgt)
+
+    merged_indices = np.concatenate(all_indices, axis=0)
+    merged_targets = np.concatenate(all_targets, axis=0)
+
+    total = len(merged_targets)
+    if total > 1:
+        rng = np.random.default_rng(seed)
+        perm = rng.permutation(total)
+        merged_indices = merged_indices[perm]
+        merged_targets = merged_targets[perm]
+
+    saved = save_shard_npz(output_path, merged_indices, merged_targets)
+    return total, saved
+
+
+def format_shard_integrity_report(
+    indices: NDArray[np.uint16],
+    targets: NDArray[np.float32],
+) -> str:
+    """Format a material-vs-WDL integrity report across piece-count buckets."""
+    total = len(targets)
+    if total == 0:
+        return "Shard integrity report: 0 samples."
+
+    valid_mask = indices < NUM_FEATURES
+    piece_counts = valid_mask.sum(axis=1)
+    planes = np.minimum(indices // NUM_SQUARES, 12)
+    mat_stm = _PLANE_MATERIAL_LUT[planes].sum(axis=1)
+
+    mat_std = float(np.std(mat_stm))
+    tgt_std = float(np.std(targets))
+    corr = float(np.corrcoef(mat_stm, targets)[0, 1]) if mat_std > 0.0 and tgt_std > 0.0 else 0.0
+
+    lines = [
+        f"Shard Integrity Report (N={total:,})",
+        f"Global corr(Material_STM, Target_WDL): {corr:+.4f}",
+        f"{'Pieces':<8} | {'n':>8} | {'mean(mat>=+3)':>14} | {'mean(mat<=-3)':>14}",
+        "-" * 54,
+    ]
+    buckets = [
+        ("2-12", 2, 12),
+        ("13-20", 13, 20),
+        ("21-26", 21, 26),
+        ("27-32", 27, 32),
+    ]
+    for label, lo, hi in buckets:
+        in_bucket = (piece_counts >= lo) & (piece_counts <= hi)
+        n_bucket = int(in_bucket.sum())
+        pos_mask = in_bucket & (mat_stm >= 3.0)
+        neg_mask = in_bucket & (mat_stm <= -3.0)
+        pos_str = f"{float(targets[pos_mask].mean()):.4f}" if pos_mask.any() else "n/a"
+        neg_str = f"{float(targets[neg_mask].mean()):.4f}" if neg_mask.any() else "n/a"
+        lines.append(f"{label:<8} | {n_bucket:>8,d} | {pos_str:>14} | {neg_str:>14}")
+
+    return "\n".join(lines)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Build a compact .npz NNUE training shard from Lichess evals or synthetic play."
+        description="Build or merge compact .npz NNUE training shards with integrity reporting."
     )
     parser.add_argument(
         "--source",
@@ -243,6 +371,18 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Generate an offline synthetic shard using HeuristicEvaluator.",
     )
+    parser.add_argument(
+        "--merge",
+        nargs="+",
+        type=Path,
+        default=None,
+        help="Merge and shuffle one or more existing .npz shards into --output.",
+    )
+    parser.add_argument(
+        "--no-quiet-only",
+        action="store_true",
+        help="Disable strict quiet filtering when parsing Lichess eval records.",
+    )
     parser.add_argument("--output", type=Path, required=True, help="Destination .npz shard path.")
     parser.add_argument("--max-samples", type=int, default=500_000)
     parser.add_argument("--seed", type=int, default=42)
@@ -251,23 +391,31 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for building NNUE .npz training shards."""
+    """CLI entrypoint for building or merging NNUE .npz training shards."""
     args = _build_parser().parse_args(argv)
-    if args.synthetic:
+    if args.merge:
+        total, saved = merge_shards_npz(args.merge, args.output, seed=args.seed)
+        indices, targets = load_shard_npz(saved)
+        print(f"Merged {len(args.merge)} shards ({total:,} samples) into {saved}", flush=True)
+    elif args.synthetic:
         indices, targets = generate_synthetic_dataset(
             num_samples=args.max_samples,
             seed=args.seed,
             scale_cp=args.scale_cp,
         )
+        save_shard_npz(args.output, indices, targets)
+        print(f"Saved {len(targets):,} synthetic samples to {args.output}", flush=True)
     else:
         indices, targets = build_lichess_shard(
             source=args.source,
             max_samples=args.max_samples,
             scale_cp=args.scale_cp,
+            quiet_only=not args.no_quiet_only,
         )
+        save_shard_npz(args.output, indices, targets)
+        print(f"Saved {len(targets):,} Lichess samples to {args.output}", flush=True)
 
-    save_shard_npz(args.output, indices, targets)
-    print(f"Saved {len(targets)} samples to {args.output}", flush=True)
+    print(format_shard_integrity_report(indices, targets), flush=True)
     return 0
 
 
