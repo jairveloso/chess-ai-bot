@@ -1,0 +1,172 @@
+[
+  {
+    "id": "mate1_back_rank_white",
+    "category": "mate_in_1",
+    "description": "White delivers back-rank mate with the rook.",
+    "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+    "best_moves": [
+      "a1a8"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "mate1_scholars",
+    "category": "mate_in_1",
+    "description": "White finishes Scholar's mate on f7.",
+    "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+    "best_moves": [
+      "h5f7"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "mate1_fools_black",
+    "category": "mate_in_1",
+    "description": "Black delivers Fool's mate with the queen.",
+    "fen": "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
+    "best_moves": [
+      "d8h4"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "mate1_arabian",
+    "category": "mate_in_1",
+    "description": "White delivers Arabian mate with rook and knight.",
+    "fen": "7k/R7/5NK1/8/8/8/8/8 w - - 0 1",
+    "best_moves": [
+      "a7h7",
+      "a7a8"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "mate2_back_rank_sacrifice_white",
+    "category": "mate_in_2",
+    "description": "White sacrifices the queen on e8 to force back-rank mate in 2.",
+    "fen": "r3r1k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1",
+    "best_moves": [
+      "e2e8"
+    ],
+    "depth": 4
+  },
+  {
+    "id": "mate2_opera_game",
+    "category": "mate_in_2",
+    "description": "Morphy's Opera Game finish: Qb8+ forces Nxb8 Rd8#.",
+    "fen": "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16",
+    "best_moves": [
+      "b3b8"
+    ],
+    "depth": 4
+  },
+  {
+    "id": "mate2_back_rank_sacrifice_black",
+    "category": "mate_in_2",
+    "description": "Black sacrifices the queen on e1 to force back-rank mate in 2.",
+    "fen": "4r1k1/4qppp/8/8/8/8/5PPP/R3R1K1 b - - 0 1",
+    "best_moves": [
+      "e7e1"
+    ],
+    "depth": 4
+  },
+  {
+    "id": "mate2_rook_opposition",
+    "category": "mate_in_2",
+    "description": "White steps the king to force mate on the back rank in 2.",
+    "fen": "7k/8/5K2/8/8/8/8/R7 w - - 0 1",
+    "best_moves": [
+      "f6g6",
+      "f6f7"
+    ],
+    "depth": 4
+  },
+  {
+    "id": "win_hanging_queen_white",
+    "category": "hanging_piece",
+    "description": "White captures Black's undefended queen on d4.",
+    "fen": "4k3/5ppp/8/8/3q4/2P5/5PPP/4K3 w - - 0 1",
+    "best_moves": [
+      "c3d4"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "win_hanging_rook_black",
+    "category": "hanging_piece",
+    "description": "Black captures White's undefended rook on e4.",
+    "fen": "4k3/5ppp/5n2/8/4R3/8/5PPP/4K3 b - - 0 1",
+    "best_moves": [
+      "f6e4"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "win_hanging_bishop_white",
+    "category": "hanging_piece",
+    "description": "White captures Black's undefended bishop on d5 with a pawn.",
+    "fen": "4k3/5ppp/8/3b4/4P3/8/5PPP/4K3 w - - 0 1",
+    "best_moves": [
+      "e4d5"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "win_knight_fork_queen",
+    "category": "winning_tactic",
+    "description": "White forks the Black king on e8 and queen on c8 with Nd6+.",
+    "fen": "2q1k3/5ppp/8/8/2N5/8/5PPP/4K3 w - - 0 1",
+    "best_moves": [
+      "c4d6"
+    ],
+    "depth": 3
+  },
+  {
+    "id": "avoid_stalemate_kq_a8",
+    "category": "avoid_stalemate",
+    "description": "White avoids Qb6/Qc7 stalemate and mates swiftly.",
+    "fen": "k7/8/1K6/8/8/8/2Q5/8 w - - 0 1",
+    "best_moves": [
+      "c2c8",
+      "c2a2",
+      "c2a4"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "avoid_stalemate_pawn_h6",
+    "category": "avoid_stalemate",
+    "description": "White avoids stalemate (Kg6/h7 traps) and mates with queen.",
+    "fen": "7k/5Q2/7P/8/8/8/8/6K1 w - - 0 1",
+    "best_moves": [
+      "f7g7",
+      "f7f8"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "avoid_stalemate_black_corner",
+    "category": "avoid_stalemate",
+    "description": "Black avoids stalemate traps (e.g. Qb3) and forces mate.",
+    "fen": "8/8/8/8/8/3q4/2k5/K7 b - - 0 1",
+    "best_moves": [
+      "d3a3",
+      "d3a6",
+      "d3d1",
+      "d3c3",
+      "d3f1"
+    ],
+    "depth": 2
+  },
+  {
+    "id": "avoid_stalemate_king_h6",
+    "category": "avoid_stalemate",
+    "description": "White avoids stalemate trapping the Black king and plays a winning check/mate.",
+    "fen": "7k/5R1p/6PK/8/8/8/8/8 w - - 0 1",
+    "best_moves": [
+      "f7f8",
+      "g6g7"
+    ],
+    "depth": 2
+  }
+]

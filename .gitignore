@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.env
+models/*.pt
+models/*.onnx
+data/*.pgn
+data/*.npz
+dist/
+build/
+*.egg-info/

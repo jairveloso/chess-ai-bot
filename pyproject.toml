@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "chess-ai-bot"
+version = "0.1.0"
+description = "Autonomous UCI chess engine using Alpha-Beta search and lightweight NNUE evaluation."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "python-chess>=1.999",
+]
+
+[project.scripts]
+chess-ai-uci = "chess_ai.uci.engine:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chess_ai"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+mypy_path = "src"
+packages = ["chess_ai"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
